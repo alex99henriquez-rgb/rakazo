@@ -305,6 +305,38 @@ export { SerenityMemoryProvider } from "./providers/memory/serenity/serenity-mem
 export { SupermemoryMemoryProvider } from "./providers/memory/supermemory/supermemory-memory-provider.js";
 export * from "./providers/messaging/sendblue/sendblue-emulator.js";
 export * from "./providers/messaging/slack/slack-install-provider.js";
+export {
+  hasWhatsappQrAuthState,
+  loadWhatsappQrAuthState,
+  normalizeWhatsappQrAccountId,
+  tightenWhatsappQrAuthPermissions,
+  WHATSAPP_QR_DEFAULT_ACCOUNT,
+  whatsappQrAuthDir,
+  wipeWhatsappQrAuthState,
+} from "./providers/messaging/whatsapp-baileys/auth-store.js";
+export {
+  classifyWhatsappDisconnect,
+  extractDisconnectStatusCode,
+  nextReconnectDelayMs,
+  type ReconnectBackoffOptions,
+  type WhatsappDisconnectAction,
+  type WhatsappDisconnectDecision,
+} from "./providers/messaging/whatsapp-baileys/reconnect.js";
+export {
+  type BaileysSocketLike,
+  type CreateBaileysSocket,
+  extractBaileysMessageText,
+  extractPhoneFromJid,
+  normalizeBaileysInboundMessage,
+  normalizeWhatsappJid,
+  type RenderQrDataUrl,
+  type WhatsappQrConnectionStatus,
+  type WhatsappQrInboundMessage,
+  WhatsappQrManager,
+  type WhatsappQrManagerOptions,
+  type WhatsappQrStatusSnapshot,
+  whatsappQrManager,
+} from "./providers/messaging/whatsapp-baileys/whatsapp-qr-manager.js";
 export * from "./providers/partner-program/dub/dub-partner-program.js";
 export * from "./providers/secret-store/infisical/infisical-secret-store.js";
 export * from "./providers/voice/cartesia/cartesia-voice.js";

@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { createAdapterContext, MessagingInstallRefusedError } from "@rakazo/adapter-kit";
-import { deploymentMessagingDescriptor } from "@rakazo/adapters";
+import { deploymentMessagingDescriptor, whatsappQrManager } from "@rakazo/adapters";
 import { ClientError, displayName, messagingProviderName } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -40,6 +40,40 @@ export function messagingRoutes(ctx: RouterContext) {
   const { deps, repos, authed } = ctx;
   return {
     messaging: {
+      whatsappQr: {
+        status: authed.messaging.whatsappQr.status.handler(async ({ context, input }) => {
+          await requireMessagingAccess(deps, context.actor.userId);
+          return whatsappQrManager.getStatus(input?.accountId);
+        }),
+        startLogin: authed.messaging.whatsappQr.startLogin.handler(async ({ context, input }) => {
+          await requireMessagingAccess(deps, context.actor.userId);
+          try {
+            return await whatsappQrManager.startLogin(input?.accountId);
+          } catch (error) {
+            throw new ClientError(
+              "BAD_REQUEST",
+              error instanceof Error ? error.message : "Could not start WhatsApp QR login",
+            );
+          }
+        }),
+        disconnect: authed.messaging.whatsappQr.disconnect.handler(async ({ context, input }) => {
+          await requireMessagingAccess(deps, context.actor.userId);
+          return await whatsappQrManager.disconnect(input?.accountId, {
+            wipeAuth: input?.wipeAuth,
+          });
+        }),
+        sendTest: authed.messaging.whatsappQr.sendTest.handler(async ({ context, input }) => {
+          await requireMessagingAccess(deps, context.actor.userId);
+          try {
+            return await whatsappQrManager.sendText(input.accountId, input.to, input.text);
+          } catch (error) {
+            throw new ClientError(
+              "BAD_REQUEST",
+              error instanceof Error ? error.message : "Could not send WhatsApp QR message",
+            );
+          }
+        }),
+      },
       installations: {
         list: authed.messaging.installations.list.handler(async ({ context }) => {
           if (!deps.messagingInstallations)

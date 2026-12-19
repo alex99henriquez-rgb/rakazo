@@ -110,6 +110,17 @@ const ConnectionBeginOutput = z.object({
   authorizationUrl: z.string().nullable(),
 });
 
+const WhatsappQrStatusSchema = z.object({
+  accountId: z.string(),
+  status: z.enum(["disconnected", "connecting", "qr_ready", "connected", "logged_out"]),
+  qr: z.string().nullable(),
+  qrDataUrl: z.string().nullable(),
+  phoneNumber: z.string().nullable(),
+  jid: z.string().nullable(),
+  lastError: z.string().nullable(),
+  updatedAt: z.string(),
+});
+
 export const integrationsRpc = {
   marketplace: {
     catalog: oc
@@ -363,6 +374,33 @@ export const integrationsRpc = {
   },
   /** External messaging surface: link state, group channels, agent connections. */
   messaging: {
+    whatsappQr: {
+      status: oc
+        .input(z.object({ accountId: z.string().trim().min(1).max(48).optional() }).optional())
+        .output(WhatsappQrStatusSchema),
+      startLogin: oc
+        .input(z.object({ accountId: z.string().trim().min(1).max(48).optional() }).optional())
+        .output(WhatsappQrStatusSchema),
+      disconnect: oc
+        .input(
+          z
+            .object({
+              accountId: z.string().trim().min(1).max(48).optional(),
+              wipeAuth: z.boolean().optional(),
+            })
+            .optional(),
+        )
+        .output(WhatsappQrStatusSchema),
+      sendTest: oc
+        .input(
+          z.object({
+            accountId: z.string().trim().min(1).max(48).optional(),
+            to: z.string().trim().min(3).max(128),
+            text: z.string().trim().min(1).max(4096),
+          }),
+        )
+        .output(z.object({ ok: z.literal(true), messageId: z.string().nullable() })),
+    },
     installations: {
       list: oc.output(MessagingInstallationsStatusSchema),
       /** Connects to the chosen bot's Space; without one, to the first bot in the current Space. */
