@@ -11,6 +11,7 @@ import {
   connectorToolRequiresApproval,
   decisiveActionApprovalRules,
   displayName,
+  evaluateDangerousCommandGuard,
   outboundSiteGate,
   outsideRunToolRequiresApproval,
   ownComputerActionNeedsReview,
@@ -447,7 +448,8 @@ export async function gateToolCall(
             ),
           )
         : false));
-  const plan = USER_COMPUTER_TOOLS.has(name)
+  const dangerousCommandGuard = evaluateDangerousCommandGuard(name, args);
+  const rawPlan = USER_COMPUTER_TOOLS.has(name)
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
     : planActionGate({
         resolved: approvalResolved,
@@ -455,6 +457,7 @@ export async function gateToolCall(
         mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
         mandatory: mandatoryInAnyRun,
         everyMode: toolAsksInEveryMode(name),
+        dangerousCommand: Boolean(dangerousCommandGuard),
         steerable:
           mode === "never" &&
           (outsideScreenshot ||
@@ -468,6 +471,8 @@ export async function gateToolCall(
         newDestination: siteGate === "new",
         purchase: paying,
       });
+  // Strictest-rule-wins: high-risk shell/git/deploy commands cannot be auto-approved even on user_computer_shell.
+  const plan = dangerousCommandGuard && rawPlan !== "deny" ? "ask" : rawPlan;
   if (plan === "deny") {
     await auditToolCall(ctx, name, "denied", {
       reason: approvalResolved.decision === "deny" ? "rule" : "never_asks",

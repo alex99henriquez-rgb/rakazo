@@ -249,6 +249,14 @@ export {
   normalizeAntigravityProfileId,
 } from "./providers/agent-cli/antigravity/antigravity-agent.js";
 export {
+  AntigravityCooldownManager,
+  type AntigravityCooldownOptions,
+  type AntigravityCooldownReason,
+  type AntigravityCooldownState,
+  type AntigravityProfileStatus,
+  antigravityCooldownManager,
+} from "./providers/agent-cli/antigravity/antigravity-cooldown.js";
+export {
   ANTIGRAVITY_LOGIN_REDIRECT,
   AntigravityLoginManager,
   antigravityLoginArgs,

@@ -24,6 +24,8 @@ import {
   ANTIGRAVITY_DEFAULT_PROFILE,
   listAntigravityProfiles,
 } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
+import type { AntigravityCooldownManager } from "../../providers/agent-cli/antigravity/antigravity-cooldown.js";
+import { antigravityCooldownManager } from "../../providers/agent-cli/antigravity/antigravity-cooldown.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../../providers/agent-cli/antigravity/provider-id.js";
 import { sanitizeSensitiveText } from "../pi/pi-runtime-errors.js";
 import { modelStreamIdleTimeoutMs } from "../pi/pi-runtime-limits.js";
@@ -115,6 +117,8 @@ interface AcpAgentRuntimeOptions {
   accessCheck?: PersonalCliAccessCheck;
   /** Optional override for listing authenticated Antigravity profiles (used in tests). */
   listProfiles?: () => Promise<Array<{ id: string; authenticated: boolean }>>;
+  /** Optional override for per-profile Antigravity cooldown tracking (used in tests). */
+  cooldown?: AntigravityCooldownManager;
 }
 
 /**
@@ -141,9 +145,41 @@ export function acpAgentRuntime(
         yield* fallback.run(request, context);
         return;
       }
+      const isAntigravity = descriptor.id === ANTIGRAVITY_CLI_PROVIDER_ID;
+      const cooldown = options.cooldown ?? antigravityCooldownManager;
       const triedProfiles = new Set<string>();
-      let activeProfileId: string | undefined =
-        descriptor.id === ANTIGRAVITY_CLI_PROVIDER_ID ? ANTIGRAVITY_DEFAULT_PROFILE : undefined;
+      let activeProfileId: string | undefined;
+
+      if (isAntigravity) {
+        const profiles = await (options.listProfiles ?? listAntigravityProfiles)().catch(() => []);
+        const authenticated = profiles.filter((p) => p.authenticated);
+        if (authenticated.length > 0) {
+          const healthy = cooldown.selectNextProfile(authenticated, triedProfiles);
+          if (healthy) {
+            activeProfileId = healthy.id;
+          } else {
+            // Every authenticated Antigravity profile is cooling down — skip straight to backup model.
+            const [backup, ...rest] = request.fallbackModels ?? [];
+            if (backup && request.resolveFallbackModel) {
+              getLogger().warn(
+                "All Antigravity profiles are cooling down; routing directly to backup model",
+                { agent: descriptor.id, backup: `${backup.provider}:${backup.id}` },
+              );
+              const model = await request.resolveFallbackModel(
+                backup.provider,
+                backup.id,
+                backup.connectionId,
+              );
+              await request.onModelChange?.(model.provider, model.id);
+              yield* runtime.run({ ...request, model, fallbackModels: rest }, context);
+              return;
+            }
+            activeProfileId = ANTIGRAVITY_DEFAULT_PROFILE;
+          }
+        } else {
+          activeProfileId = ANTIGRAVITY_DEFAULT_PROFILE;
+        }
+      }
 
       while (true) {
         if (activeProfileId) triedProfiles.add(activeProfileId);
@@ -180,7 +216,12 @@ export function acpAgentRuntime(
           await turn;
           if (running.get(request.runId) === controller) running.delete(request.runId);
         }
-        if (failure === undefined) return;
+        if (failure === undefined) {
+          if (isAntigravity && activeProfileId) {
+            cooldown.recordSuccess(activeProfileId);
+          }
+          return;
+        }
 
         const reason = classifyAcpFailoverError(failure);
         const allowMidTurnFailover = reason === "quota" || reason === "signed-out";
@@ -188,23 +229,27 @@ export function acpAgentRuntime(
           throw failure;
         }
 
-        // Stage 1 (Antigravity multi-account): rotate to the next authenticated Google profile
-        // before falling back to an API backup model (e.g. DeepSeek).
-        if (descriptor.id === ANTIGRAVITY_CLI_PROVIDER_ID && allowMidTurnFailover) {
+        // Stage 1 (Antigravity multi-account): record cooldown on the failed profile and rotate
+        // to the next healthy authenticated Google profile before falling back to DeepSeek API.
+        if (isAntigravity && allowMidTurnFailover) {
+          if (activeProfileId) {
+            cooldown.recordFailure(activeProfileId, reason);
+          }
           const profiles = await (options.listProfiles ?? listAntigravityProfiles)().catch(
             () => [],
           );
-          const nextProfile = profiles.find(
-            (profile) => profile.authenticated && !triedProfiles.has(profile.id),
-          );
+          const nextProfile = cooldown.selectNextProfile(profiles, triedProfiles);
           if (nextProfile) {
-            getLogger().warn("Antigravity profile hit limit; rotating to next Google profile", {
-              agent: descriptor.id,
-              reason,
-              fromProfile: activeProfileId,
-              toProfile: nextProfile.id,
-              error: failure instanceof Error ? failure.message : String(failure),
-            });
+            getLogger().warn(
+              "Antigravity profile hit limit; rotating to next healthy Google profile",
+              {
+                agent: descriptor.id,
+                reason,
+                fromProfile: activeProfileId,
+                toProfile: nextProfile.id,
+                error: failure instanceof Error ? failure.message : String(failure),
+              },
+            );
             activeProfileId = nextProfile.id;
             continue;
           }

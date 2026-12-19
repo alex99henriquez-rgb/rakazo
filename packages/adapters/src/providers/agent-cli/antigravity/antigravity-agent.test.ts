@@ -102,7 +102,14 @@ describe("antigravityAgent", () => {
   it("supports isolated named multi-account profiles", async () => {
     const home = useTestHome();
     const created = await createAntigravityProfile("Cuenta-2");
-    expect(created).toEqual({ id: "cuenta-2", isDefault: false, authenticated: false });
+    expect(created).toEqual({
+      id: "cuenta-2",
+      isDefault: false,
+      authenticated: false,
+      status: "healthy",
+      cooldownUntil: null,
+      cooldownReason: null,
+    });
 
     const launch = await antigravityAgent.launch({
       files: home,
@@ -123,13 +130,34 @@ describe("antigravityAgent", () => {
 
     const listed = await listAntigravityProfiles();
     expect(listed).toEqual([
-      { id: "default", isDefault: true, authenticated: false },
-      { id: "cuenta-2", isDefault: false, authenticated: true },
+      {
+        id: "default",
+        isDefault: true,
+        authenticated: false,
+        status: "healthy",
+        cooldownUntil: null,
+        cooldownReason: null,
+      },
+      {
+        id: "cuenta-2",
+        isDefault: false,
+        authenticated: true,
+        status: "healthy",
+        cooldownUntil: null,
+        cooldownReason: null,
+      },
     ]);
 
     await deleteAntigravityProfile("cuenta-2");
     expect(await listAntigravityProfiles()).toEqual([
-      { id: "default", isDefault: true, authenticated: false },
+      {
+        id: "default",
+        isDefault: true,
+        authenticated: false,
+        status: "healthy",
+        cooldownUntil: null,
+        cooldownReason: null,
+      },
     ]);
   });
 

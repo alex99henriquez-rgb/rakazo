@@ -900,6 +900,8 @@ export function planActionGate(input: {
   steerable?: boolean;
   /** Asks in Never ask too (see toolAsksInEveryMode). */
   everyMode?: boolean;
+  /** High-risk shell/git/deploy command held under strictest-rule-wins guardrails. */
+  dangerousCommand?: boolean;
   consequential: boolean;
   /**
    * A call outside content may have steered (a connector read, a memory or skill save, a routine
@@ -914,7 +916,7 @@ export function planActionGate(input: {
   purchase?: boolean;
 }): "ask" | "allow" | "judge" | "deny" {
   if (input.resolved.decision === "deny") return "deny";
-  if (input.everyMode) return "ask";
+  if (input.everyMode || input.dangerousCommand) return "ask";
   if (input.mode === "never")
     return input.steerable || input.resolved.source === "stale_connection" ? "deny" : "allow";
   if (input.purchase || input.mandatory) return "ask";

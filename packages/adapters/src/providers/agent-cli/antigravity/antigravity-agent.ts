@@ -3,6 +3,11 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { privateProfile, privateSubProfile } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
+import type {
+  AntigravityCooldownReason,
+  AntigravityProfileStatus,
+} from "./antigravity-cooldown.js";
+import { antigravityCooldownManager } from "./antigravity-cooldown.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
 
 const PROFILE_DIRECTORY = ".rakazo-antigravity";
@@ -24,6 +29,9 @@ export type AntigravityProfileInfo = {
   id: string;
   isDefault: boolean;
   authenticated: boolean;
+  status: AntigravityProfileStatus;
+  cooldownUntil: string | null;
+  cooldownReason: AntigravityCooldownReason | null;
 };
 
 /** Validates and normalizes an Antigravity profile identifier. */
@@ -102,14 +110,30 @@ export async function isAntigravityProfileAuthenticated(profileDir: string): Pro
 }
 
 /** Lists the default Antigravity profile plus any named multi-account profiles on this host. */
+function withCooldownStatus(
+  id: string,
+  isDefault: boolean,
+  authenticated: boolean,
+): AntigravityProfileInfo {
+  const cd = antigravityCooldownManager.getStatus(id);
+  return {
+    id,
+    isDefault,
+    authenticated,
+    status: cd.status,
+    cooldownUntil: cd.cooldownUntil,
+    cooldownReason: cd.cooldownReason,
+  };
+}
+
 export async function listAntigravityProfiles(): Promise<AntigravityProfileInfo[]> {
   const defaultDir = join(homedir(), PROFILE_DIRECTORY);
   const profiles: AntigravityProfileInfo[] = [
-    {
-      id: ANTIGRAVITY_DEFAULT_PROFILE,
-      isDefault: true,
-      authenticated: await isAntigravityProfileAuthenticated(defaultDir),
-    },
+    withCooldownStatus(
+      ANTIGRAVITY_DEFAULT_PROFILE,
+      true,
+      await isAntigravityProfileAuthenticated(defaultDir),
+    ),
   ];
   const rootDir = join(homedir(), PROFILES_ROOT_DIRECTORY);
   try {
@@ -120,11 +144,9 @@ export async function listAntigravityProfiles(): Promise<AntigravityProfileInfo[
       .filter((name) => name !== ANTIGRAVITY_DEFAULT_PROFILE)
       .sort();
     for (const id of names) {
-      profiles.push({
-        id,
-        isDefault: false,
-        authenticated: await isAntigravityProfileAuthenticated(join(rootDir, id)),
-      });
+      profiles.push(
+        withCooldownStatus(id, false, await isAntigravityProfileAuthenticated(join(rootDir, id))),
+      );
     }
   } catch {
     // Profiles root does not exist yet — only the default profile is present.
@@ -136,11 +158,11 @@ export async function listAntigravityProfiles(): Promise<AntigravityProfileInfo[
 export async function createAntigravityProfile(profileId: string): Promise<AntigravityProfileInfo> {
   const normalized = normalizeAntigravityProfileId(profileId);
   const dir = await antigravityProfileDir(normalized);
-  return {
-    id: normalized,
-    isDefault: normalized === ANTIGRAVITY_DEFAULT_PROFILE,
-    authenticated: await isAntigravityProfileAuthenticated(dir),
-  };
+  return withCooldownStatus(
+    normalized,
+    normalized === ANTIGRAVITY_DEFAULT_PROFILE,
+    await isAntigravityProfileAuthenticated(dir),
+  );
 }
 
 /** Deletes a named Antigravity account profile directory (the default profile cannot be deleted). */
@@ -151,6 +173,7 @@ export async function deleteAntigravityProfile(profileId: string): Promise<void>
   }
   const dir = join(homedir(), PROFILES_ROOT_DIRECTORY, normalized);
   await rm(dir, { recursive: true, force: true });
+  antigravityCooldownManager.clearProfile(normalized);
 }
 
 /**
