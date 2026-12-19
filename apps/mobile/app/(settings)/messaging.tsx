@@ -25,6 +25,7 @@ import { Linking, Platform, ScrollView, StyleSheet, Text, View } from "react-nat
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { WhatsappQrSection } from "../../components/settings/whatsapp-qr-section";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPickerMenu } from "../../components/ui/menu-picker";
 import { selectedSpaceId, subscribeSpaceSelection } from "../../lib/api/api";
@@ -748,6 +749,7 @@ export default function MessagingSettings() {
           />
         ))}
       </SettingsGroup>
+      <WhatsappQrSection />
     </ScrollView>
   );
 }

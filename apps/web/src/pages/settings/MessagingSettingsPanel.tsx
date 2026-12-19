@@ -52,6 +52,7 @@ import { useEventListener } from "../../lib/use-event-listener";
 import { ExternalConversationSettings } from "./ExternalConversationSettings";
 import { DeploymentMessagingSection } from "./messaging/DeploymentMessagingSection";
 import { PersonalLinqDialog } from "./messaging/PersonalLinqDialog";
+import { WhatsappQrSection } from "./messaging/WhatsappQrSection";
 
 const LINK_POLL_MS = 3_000;
 const NO_INSTALLATIONS: MessagingInstallationsStatus = { available: false, installations: [] };
@@ -850,6 +851,8 @@ export function MessagingSettingsPanel({
           {otherIdentities.map((identity) => identityRow(identity))}
         </SettingsGroup>
       ) : null}
+
+      <WhatsappQrSection />
 
       {status ? (
         <DeploymentMessagingSection
