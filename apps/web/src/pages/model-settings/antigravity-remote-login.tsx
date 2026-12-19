@@ -5,7 +5,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Notice } from "../../components/Notice";
 import { rpc } from "../../lib/query/rpc";
 
-type ProfileItem = { id: string; isDefault: boolean; authenticated: boolean };
+type ProfileItem = {
+  id: string;
+  isDefault: boolean;
+  authenticated: boolean;
+  status?: "healthy" | "cooldown" | "needs-reauth";
+  cooldownUntil?: string | null;
+  cooldownReason?: "quota" | "signed-out" | null;
+};
 
 type PendingSession = {
   sessionId: string;
@@ -170,9 +177,13 @@ export function AntigravityRemoteLogin({
                 aria-label={t`Account profile`}
                 options={profiles.map((profile) => ({
                   value: profile.id,
-                  label: profile.authenticated
-                    ? `${profile.id} (${t`connected`})`
-                    : `${profile.id} (${t`not connected`})`,
+                  label: !profile.authenticated
+                    ? `${profile.id} (${t`not connected`})`
+                    : profile.status === "cooldown"
+                      ? `${profile.id} (${t`cooling down`})`
+                      : profile.status === "needs-reauth"
+                        ? `${profile.id} (${t`re-auth needed`})`
+                        : `${profile.id} (${t`connected`})`,
                 }))}
                 value={selectedProfile}
                 onValueChange={(value) => {
@@ -221,6 +232,22 @@ export function AntigravityRemoteLogin({
         </div>
       ) : null}
 
+      {activeProfile?.status === "cooldown" && activeProfile.cooldownUntil ? (
+        <Notice tone="warning">
+          <Trans>
+            This Google account hit a quota limit and is cooling down until{" "}
+            {new Date(activeProfile.cooldownUntil).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+            . Rakazo will automatically use another account or your backup model meanwhile.
+          </Trans>
+        </Notice>
+      ) : activeProfile?.status === "needs-reauth" ? (
+        <Notice tone="error">
+          <Trans>This Google account session expired. Sign in again to re-enable it.</Trans>
+        </Notice>
+      ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       {success ? <Notice tone="success">{success}</Notice> : null}
 

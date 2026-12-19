@@ -10,6 +10,7 @@ import {
   isAntigravityProfileAuthenticated,
   normalizeAntigravityProfileId,
 } from "./antigravity-agent.js";
+import { antigravityCooldownManager } from "./antigravity-cooldown.js";
 
 export const ANTIGRAVITY_LOGIN_REDIRECT = "https://antigravity.google/oauth-callback";
 
@@ -336,6 +337,9 @@ export class AntigravityLoginManager {
       }
 
       const authenticated = await this.checkAuth(session.profileDir);
+      if (authenticated) {
+        antigravityCooldownManager.clearProfile(session.profileId);
+      }
       return { ok: true, profileId: session.profileId, authenticated };
     } finally {
       this.cleanupSession(options.sessionId);

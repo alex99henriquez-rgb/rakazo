@@ -12,7 +12,14 @@ import { NativeActionButton } from "../native/native-action-button";
 import { MenuPicker } from "../ui/menu-picker";
 import { createModelsStyles } from "./model-connection-styles";
 
-type AntigravityProfile = { id: string; isDefault: boolean; authenticated: boolean };
+type AntigravityProfile = {
+  id: string;
+  isDefault: boolean;
+  authenticated: boolean;
+  status?: "healthy" | "cooldown" | "needs-reauth";
+  cooldownUntil?: string | null;
+  cooldownReason?: "quota" | "signed-out" | null;
+};
 type PendingLogin = { sessionId: string; profileId: string; authorizationUrl: string };
 
 export function CliConnectionSection({
@@ -161,7 +168,13 @@ export function CliConnectionSection({
               label={t`Google account profile`}
               choices={profiles.map((p) => ({
                 key: p.id,
-                label: p.authenticated ? `${p.id} (${t`connected`})` : p.id,
+                label: !p.authenticated
+                  ? p.id
+                  : p.status === "cooldown"
+                    ? `${p.id} (${t`cooling down`})`
+                    : p.status === "needs-reauth"
+                      ? `${p.id} (${t`re-auth needed`})`
+                      : `${p.id} (${t`connected`})`,
               }))}
               value={selectedProfile}
               onChange={(id) => {
@@ -174,6 +187,28 @@ export function CliConnectionSection({
             />
           ) : null}
 
+          {(() => {
+            const active = profiles.find((p) => p.id === selectedProfile);
+            if (active?.status === "cooldown" && active.cooldownUntil) {
+              const until = new Date(active.cooldownUntil).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              });
+              return (
+                <Text style={styles.secondary}>
+                  {t`Cooling down until ${until} (using next account or backup model).`}
+                </Text>
+              );
+            }
+            if (active?.status === "needs-reauth") {
+              return (
+                <Text style={styles.error}>
+                  {t`Google session expired. Sign in again to re-enable this profile.`}
+                </Text>
+              );
+            }
+            return null;
+          })()}
           {loginError ? <Text style={styles.error}>{loginError}</Text> : null}
           {loginNotice ? <Text style={styles.secondary}>{loginNotice}</Text> : null}
 
