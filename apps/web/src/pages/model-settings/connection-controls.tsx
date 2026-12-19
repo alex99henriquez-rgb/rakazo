@@ -17,6 +17,7 @@ import { useEffect, useId, useState } from "react";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
 import { Notice } from "../../components/Notice";
 import { useCopyText } from "../../lib/copy-text";
+import { AntigravityRemoteLogin } from "./antigravity-remote-login";
 import { CompatibleKeyField } from "./compatible-key-field";
 import { ModelApiKeyAdvice } from "./ModelApiKeyAdvice";
 
@@ -298,6 +299,9 @@ export function ConnectionControls({
 
       {isCli ? (
         <div className="mt-5 first:mt-0 space-y-4">
+          {selected?.provider === "antigravity-cli" ? (
+            <AntigravityRemoteLogin disabled={busy} onSignedIn={() => void probeCli()} />
+          ) : null}
           {cliProbeError ? <Notice tone="error">{cliProbeError}</Notice> : null}
           {cliProbeError && selected?.cliSetup?.signInCommand ? (
             <div className="space-y-2">

@@ -23,7 +23,7 @@ type PersonalCliConnectionInfo = {
 export type PersonalCliHostCheck = () => boolean;
 export type PersonalCliProber = (
   descriptor: AcpAgentDescriptor,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; profileId?: string },
 ) => Promise<ProbedCliModels>;
 
 /**
@@ -139,26 +139,31 @@ export async function probePersonalCliModels(
     billingEnabled?: boolean;
     hostEligible?: PersonalCliHostCheck;
     probe?: PersonalCliProber;
+    profileId?: string;
   },
   signal?: AbortSignal,
 ): Promise<ProbedCliModels> {
   const info = await assertPersonalCliAvailable(provider, deps);
   if (deps.probe) {
-    return deps.probe(info.descriptor, { signal });
+    return deps.probe(info.descriptor, { signal, profileId: deps.profileId });
   }
   if (signal?.aborted) {
     throw new ConnectionSetupError(`Cancelled checking ${info.descriptor.label}.`);
   }
-  let entry = inFlightPersonalCliProbes.get(info.descriptor.id);
+  const probeKey = deps.profileId ? `${info.descriptor.id}:${deps.profileId}` : info.descriptor.id;
+  let entry = inFlightPersonalCliProbes.get(probeKey);
   if (!entry) {
     const controller = new AbortController();
-    const promise = probeAcpAgent(info.descriptor, { signal: controller.signal }).finally(() => {
-      if (inFlightPersonalCliProbes.get(info.descriptor.id)?.promise === promise) {
-        inFlightPersonalCliProbes.delete(info.descriptor.id);
+    const promise = probeAcpAgent(info.descriptor, {
+      signal: controller.signal,
+      profileId: deps.profileId,
+    }).finally(() => {
+      if (inFlightPersonalCliProbes.get(probeKey)?.promise === promise) {
+        inFlightPersonalCliProbes.delete(probeKey);
       }
     });
     entry = { promise, controller, waiters: 0 };
-    inFlightPersonalCliProbes.set(info.descriptor.id, entry);
+    inFlightPersonalCliProbes.set(probeKey, entry);
   }
   entry.waiters += 1;
   const active = entry;
@@ -172,8 +177,8 @@ export async function probePersonalCliModels(
   } finally {
     active.waiters -= 1;
     if (active.waiters === 0) {
-      if (inFlightPersonalCliProbes.get(info.descriptor.id) === active) {
-        inFlightPersonalCliProbes.delete(info.descriptor.id);
+      if (inFlightPersonalCliProbes.get(probeKey) === active) {
+        inFlightPersonalCliProbes.delete(probeKey);
       }
       active.controller.abort();
     }

@@ -28,6 +28,7 @@ export interface AcpAgentDescriptor {
     instructions: string;
     toolServer: string;
     env: Record<string, string>;
+    profileId?: string;
   }): Promise<{ args: string[]; env: Record<string, string> }>;
   /**
    * The `_meta` every session request carries, for a CLI that takes its settings (its own tools

@@ -234,6 +234,31 @@ export {
   PhoneCallService,
 } from "./phone-calls/phone-call-service.js";
 export { configuredPhoneCalls } from "./phone-calls/telephony-provider.js";
+export {
+  ANTIGRAVITY_APP_DATA_DIR,
+  ANTIGRAVITY_DEFAULT_PROFILE,
+  ANTIGRAVITY_SIGN_IN_COMMAND,
+  type AntigravityProfileInfo,
+  antigravityLaunchEnv,
+  antigravityProfileDir,
+  antigravitySignInCommand,
+  createAntigravityProfile,
+  deleteAntigravityProfile,
+  isAntigravityProfileAuthenticated,
+  listAntigravityProfiles,
+  normalizeAntigravityProfileId,
+} from "./providers/agent-cli/antigravity/antigravity-agent.js";
+export {
+  ANTIGRAVITY_LOGIN_REDIRECT,
+  AntigravityLoginManager,
+  antigravityLoginArgs,
+  antigravityLoginManager,
+  type CompletedAntigravityLogin,
+  extractAntigravityLoginLink,
+  parseAntigravityCallbackInput,
+  type StartedAntigravityLogin,
+} from "./providers/agent-cli/antigravity/antigravity-login.js";
+export { ANTIGRAVITY_CLI_PROVIDER_ID } from "./providers/agent-cli/antigravity/provider-id.js";
 export { configuredBillingProviders } from "./providers/billing/configured.js";
 export { GooglePlayBillingProvider } from "./providers/billing/google-play/google-play-billing.js";
 export { GooglePlayEmulator } from "./providers/billing/google-play/google-play-emulator.js";

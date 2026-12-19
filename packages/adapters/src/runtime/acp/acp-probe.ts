@@ -26,7 +26,7 @@ export type ProbedCliModels = { models: ProbedCliModel[]; defaultModelId?: strin
  */
 export async function probeAcpAgent(
   descriptor: AcpAgentDescriptor,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; profileId?: string } = {},
 ): Promise<ProbedCliModels> {
   const cwd = await mkdtemp(join(tmpdir(), "rakazo-acp-probe-"));
   const files = await mkdtemp(join(tmpdir(), "rakazo-acp-probe-files-"));
@@ -45,6 +45,7 @@ export async function probeAcpAgent(
         instructions: "",
         toolServer: "",
         env: cliEnv(process.env),
+        profileId: options.profileId,
       }),
       signal,
       abortError,
