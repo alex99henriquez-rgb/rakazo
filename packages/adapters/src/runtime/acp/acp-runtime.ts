@@ -20,6 +20,11 @@ import { cliEnv, privateFolder } from "../../cli-models/cli-process.js";
 import type { PersonalCliAccessCheck } from "../../cli-models/personal-access.js";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { agentCliModelSeesImages } from "../../models/model-vision.js";
+import {
+  ANTIGRAVITY_DEFAULT_PROFILE,
+  listAntigravityProfiles,
+} from "../../providers/agent-cli/antigravity/antigravity-agent.js";
+import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../../providers/agent-cli/antigravity/provider-id.js";
 import { sanitizeSensitiveText } from "../pi/pi-runtime-errors.js";
 import { modelStreamIdleTimeoutMs } from "../pi/pi-runtime-limits.js";
 import { createRuntimeModels } from "../pi/pi-runtime-models.js";
@@ -86,8 +91,30 @@ type SessionOwner = "chat" | "routine" | "helper" | "parallel";
 type SessionRetention = "temporary" | "cached" | "dropped";
 type TurnProgress = "preparing" | "sent" | "acknowledged" | "completed";
 
+export type AcpFailoverReason = "quota" | "signed-out" | "startup";
+
+const QUOTA_ERROR_PATTERN =
+  /\b(429|resource_exhausted|quota|rate[\s_-]?limit|too many requests|capacity|usage limit|limit reached|exhausted)\b/i;
+const SIGNED_OUT_ERROR_PATTERN =
+  /\b(unauthenticated|not signed in|signed out|invalid_grant|token expired|login required|authentication required)\b/i;
+
+/**
+ * Classifies an ACP CLI failure to decide whether the runtime should fail over to another profile
+ * or backup model even if the turn already streamed partial output.
+ */
+export function classifyAcpFailoverError(error: unknown): AcpFailoverReason | null {
+  if (error instanceof OwnToolUseError || error instanceof TurnAborted) return null;
+  if (error instanceof AcpRequestError && error.code === AUTH_REQUIRED) return "signed-out";
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (SIGNED_OUT_ERROR_PATTERN.test(message)) return "signed-out";
+  if (QUOTA_ERROR_PATTERN.test(message)) return "quota";
+  return "startup";
+}
+
 interface AcpAgentRuntimeOptions {
   accessCheck?: PersonalCliAccessCheck;
+  /** Optional override for listing authenticated Antigravity profiles (used in tests). */
+  listProfiles?: () => Promise<Array<{ id: string; authenticated: boolean }>>;
 }
 
 /**
@@ -114,56 +141,95 @@ export function acpAgentRuntime(
         yield* fallback.run(request, context);
         return;
       }
-      const queue = createQueue();
-      const controller = new AbortController();
-      running.set(request.runId, controller);
-      const signal = context?.signal
-        ? AbortSignal.any([context.signal, controller.signal])
-        : controller.signal;
-      const turn = runAcpTurn(descriptor, request, context, signal, queue.push, options).then(
-        () => queue.close(),
-        (error: unknown) => queue.fail(error instanceof Error ? error : new Error(String(error))),
-      );
-      let started = false;
-      let failure: unknown;
-      try {
-        for await (const event of queue.iterate()) {
-          started = true;
-          yield event;
+      const triedProfiles = new Set<string>();
+      let activeProfileId: string | undefined =
+        descriptor.id === ANTIGRAVITY_CLI_PROVIDER_ID ? ANTIGRAVITY_DEFAULT_PROFILE : undefined;
+
+      while (true) {
+        if (activeProfileId) triedProfiles.add(activeProfileId);
+        const queue = createQueue();
+        const controller = new AbortController();
+        running.set(request.runId, controller);
+        const signal = context?.signal
+          ? AbortSignal.any([context.signal, controller.signal])
+          : controller.signal;
+        const turn = runAcpTurn(
+          descriptor,
+          request,
+          context,
+          signal,
+          queue.push,
+          options,
+          activeProfileId,
+        ).then(
+          () => queue.close(),
+          (error: unknown) => queue.fail(error instanceof Error ? error : new Error(String(error))),
+        );
+        let started = false;
+        let failure: unknown;
+        try {
+          for await (const event of queue.iterate()) {
+            started = true;
+            yield event;
+          }
+        } catch (error) {
+          failure = error;
+        } finally {
+          // The consumer stops reading at a pause or a stop; the CLI goes with it.
+          controller.abort();
+          await turn;
+          if (running.get(request.runId) === controller) running.delete(request.runId);
         }
-      } catch (error) {
-        failure = error;
-      } finally {
-        // The consumer stops reading at a pause or a stop; the CLI goes with it.
-        controller.abort();
-        await turn;
-        if (running.get(request.runId) === controller) running.delete(request.runId);
+        if (failure === undefined) return;
+
+        const reason = classifyAcpFailoverError(failure);
+        const allowMidTurnFailover = reason === "quota" || reason === "signed-out";
+        if (context?.signal?.aborted || reason === null || (started && !allowMidTurnFailover)) {
+          throw failure;
+        }
+
+        // Stage 1 (Antigravity multi-account): rotate to the next authenticated Google profile
+        // before falling back to an API backup model (e.g. DeepSeek).
+        if (descriptor.id === ANTIGRAVITY_CLI_PROVIDER_ID && allowMidTurnFailover) {
+          const profiles = await (options.listProfiles ?? listAntigravityProfiles)().catch(
+            () => [],
+          );
+          const nextProfile = profiles.find(
+            (profile) => profile.authenticated && !triedProfiles.has(profile.id),
+          );
+          if (nextProfile) {
+            getLogger().warn("Antigravity profile hit limit; rotating to next Google profile", {
+              agent: descriptor.id,
+              reason,
+              fromProfile: activeProfileId,
+              toProfile: nextProfile.id,
+              error: failure instanceof Error ? failure.message : String(failure),
+            });
+            activeProfileId = nextProfile.id;
+            continue;
+          }
+        }
+
+        // Stage 2: move to the person's backup model (e.g. DeepSeek API).
+        const [backup, ...rest] = request.fallbackModels ?? [];
+        if (!backup || !request.resolveFallbackModel) {
+          throw failure;
+        }
+        getLogger().warn("The agent CLI failed; trying the backup model", {
+          agent: descriptor.id,
+          reason,
+          started,
+          error: failure instanceof Error ? failure.message : String(failure),
+        });
+        const model = await request.resolveFallbackModel(
+          backup.provider,
+          backup.id,
+          backup.connectionId,
+        );
+        await request.onModelChange?.(model.provider, model.id);
+        yield* runtime.run({ ...request, model, fallbackModels: rest }, context);
+        return;
       }
-      if (failure === undefined) return;
-      // A turn the CLI failed before it produced anything moves to the person's backup model,
-      // as a failed model call does in the runtime this one wraps. Using its own tools is not a
-      // model failure.
-      const [backup, ...rest] = request.fallbackModels ?? [];
-      if (
-        started ||
-        context?.signal?.aborted ||
-        failure instanceof OwnToolUseError ||
-        !backup ||
-        !request.resolveFallbackModel
-      ) {
-        throw failure;
-      }
-      getLogger().warn("The agent CLI failed; trying the backup model", {
-        agent: descriptor.id,
-        error: failure instanceof Error ? failure.message : String(failure),
-      });
-      const model = await request.resolveFallbackModel(
-        backup.provider,
-        backup.id,
-        backup.connectionId,
-      );
-      await request.onModelChange?.(model.provider, model.id);
-      yield* runtime.run({ ...request, model, fallbackModels: rest }, context);
     },
   };
   return runtime;
@@ -181,6 +247,7 @@ async function runAcpTurn(
   signal: AbortSignal,
   push: (event: AgentRuntimeEvent) => void,
   options: AcpAgentRuntimeOptions,
+  profileId?: string,
 ): Promise<void> {
   const refusal = options.accessCheck
     ? await options.accessCheck()
@@ -194,7 +261,11 @@ async function runAcpTurn(
   const oneShot =
     request.tools.length === 0 ||
     (request.usageOperationKind !== "answer" && request.usageOperationKind !== "subagent");
-  const chatKey = sessionKey(descriptor.id, request.botId, request.threadId);
+  const chatKey = sessionKey(
+    profileId ? `${descriptor.id}:${profileId}` : descriptor.id,
+    request.botId,
+    request.threadId,
+  );
   // A routine beside the chat reads only its recent messages, so it neither needs nor grows the
   // chat's session. It keeps one of its own for its run only while it waits for approval.
   const besideChat = request.recentRoutineHistory === true;
@@ -385,6 +456,7 @@ async function runAcpTurn(
       instructions: request.instructions || fallbackSystemPrompt(false),
       toolServer: ACP_TOOL_SERVER,
       env: cliEnv(process.env),
+      profileId,
     });
     signal.throwIfAborted();
     const agent = startAcpAgent(

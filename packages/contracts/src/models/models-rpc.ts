@@ -154,18 +154,75 @@ export const modelsRpc = {
         }),
       )
       .output(z.object({ models: z.array(z.string()) })),
-    probeCli: oc.input(z.object({ provider: z.string().trim().min(1) })).output(
+    probeCli: oc
+      .input(
+        z.object({
+          provider: z.string().trim().min(1),
+          profileId: z.string().trim().min(1).max(48).optional(),
+        }),
+      )
+      .output(
+        z.object({
+          models: z.array(
+            z.object({
+              id: z.string(),
+              label: z.string(),
+              thinkingLevels: z.array(ThinkingLevelSchema).optional(),
+            }),
+          ),
+          defaultModelId: z.string().optional(),
+        }),
+      ),
+    antigravityProfiles: oc.input(z.object({})).output(
       z.object({
-        models: z.array(
+        profiles: z.array(
           z.object({
             id: z.string(),
-            label: z.string(),
-            thinkingLevels: z.array(ThinkingLevelSchema).optional(),
+            isDefault: z.boolean(),
+            authenticated: z.boolean(),
           }),
         ),
-        defaultModelId: z.string().optional(),
       }),
     ),
+    createAntigravityProfile: oc
+      .input(z.object({ profileId: z.string().trim().min(1).max(48) }))
+      .output(
+        z.object({
+          id: z.string(),
+          isDefault: z.boolean(),
+          authenticated: z.boolean(),
+        }),
+      ),
+    deleteAntigravityProfile: oc
+      .input(z.object({ profileId: z.string().trim().min(1).max(48) }))
+      .output(z.object({ ok: z.literal(true) })),
+    startAntigravityLogin: oc
+      .input(z.object({ profileId: z.string().trim().min(1).max(48).optional() }))
+      .output(
+        z.object({
+          sessionId: z.string(),
+          profileId: z.string(),
+          authorizationUrl: z.string(),
+          expiresAt: z.string(),
+        }),
+      ),
+    submitAntigravityLogin: oc
+      .input(
+        z.object({
+          sessionId: z.string().trim().min(1),
+          callbackInput: z.string().trim().min(1).max(16_384),
+        }),
+      )
+      .output(
+        z.object({
+          ok: z.literal(true),
+          profileId: z.string(),
+          authenticated: z.boolean(),
+        }),
+      ),
+    cancelAntigravityLogin: oc
+      .input(z.object({ sessionId: z.string().trim().min(1) }))
+      .output(z.object({ ok: z.literal(true) })),
     beginOAuth: oc
       .input(
         z.object({

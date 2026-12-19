@@ -114,6 +114,42 @@ function isPrivateDirectory(info: Stats): boolean {
  * A CLI's own profile in this OS user's home, created private when missing. One that someone else
  * can open, or that redirects elsewhere, is refused, since it holds the CLI's sign-in.
  */
+/**
+ * Isolation env vars used by the Antigravity CLI so each Google account profile stores its own
+ * OAuth token in its profile folder instead of colliding in a shared OS keyring.
+ */
+export const ANTIGRAVITY_ISOLATION_ENV_NAMES = [
+  "GEMINI_HOME",
+  "AGY_ACP_FORCE_FILE_STORAGE",
+  "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
+  "AGY_CLI_DISABLE_AUTO_UPDATE",
+  "SSH_CONNECTION",
+] as const;
+
+/**
+ * A CLI's own nested profile inside a private root folder in this OS user's home. Both the root
+ * folder and the profile subfolder are created with 0o700 and verified private.
+ */
+export async function privateSubProfile(
+  rootName: string,
+  subName: string,
+  label: string,
+): Promise<string> {
+  const root = await privateProfile(rootName, label);
+  const profile = join(root, subName);
+  try {
+    await mkdir(profile, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  if (!isPrivateDirectory(await lstat(profile))) {
+    throw new Error(
+      `Make ${rootName}/${subName} in the Rakazo worker's home a private directory before using ${label}.`,
+    );
+  }
+  return profile;
+}
+
 export async function privateProfile(name: string, label: string): Promise<string> {
   const profile = join(homedir(), name);
   try {

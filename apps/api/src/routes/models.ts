@@ -6,10 +6,15 @@ import {
 } from "@rakazo/adapter-kit";
 import type { CatalogReads, PiOAuthPersist } from "@rakazo/adapters";
 import {
+  ANTIGRAVITY_CLI_PROVIDER_ID,
+  antigravityLoginManager,
   assertModelProviderAllowed,
   assertPersonalCliAvailable,
   compatibleEndpointPreset,
   connectablePersonalCli,
+  createAntigravityProfile,
+  deleteAntigravityProfile,
+  listAntigravityProfiles,
   listModelCredentials,
   listPiCatalog,
   ModelSignInError,
@@ -226,7 +231,9 @@ export function modelsRoutes(ctx: RouterContext) {
         const reads: CatalogReads = new Map();
         if (primary) await validateRoleChoices(context.actor, role, [primary], reads);
         if (backups?.length) {
-          await validateRoleChoices(context.actor, role, backups, reads, { allowCli: false });
+          await validateRoleChoices(context.actor, role, backups, reads, {
+            allowCli: role === "main",
+          });
         }
         const deployment = await deploymentDefault(context.actor, role, scope);
         const settings = await updateModelRole(
@@ -253,7 +260,7 @@ export function modelsRoutes(ctx: RouterContext) {
         if (input.expectedUserId && input.expectedUserId !== actor.userId)
           throw new ORPCError("FORBIDDEN");
         const { role, scope, key, choice } = input;
-        await validateRoleChoices(actor, role, [choice], undefined, { allowCli: false });
+        await validateRoleChoices(actor, role, [choice], undefined, { allowCli: role === "main" });
         await updateModelRole(
           deps.prisma,
           {
@@ -325,7 +332,7 @@ export function modelsRoutes(ctx: RouterContext) {
             ...(saved?.creditOfferingId ? { creditOfferingId: saved.creditOfferingId } : {}),
           };
         });
-        await validateRoleChoices(context.actor, "main", backups, undefined, { allowCli: false });
+        await validateRoleChoices(context.actor, "main", backups, undefined, { allowCli: true });
         await updateModelRole(
           deps.prisma,
           { userId: context.actor.userId, spaceId: context.actor.spaceId },
@@ -456,6 +463,7 @@ export function modelsRoutes(ctx: RouterContext) {
               prisma: deps.prisma,
               billingEnabled: deps.billing?.modelCreditsEnabled,
               ...deps.personalCli,
+              profileId: input.profileId,
             },
             context.signal,
           );
@@ -463,6 +471,95 @@ export function modelsRoutes(ctx: RouterContext) {
           throw probeRefusal(error, {});
         }
       }),
+      antigravityProfiles: authed.models.antigravityProfiles.handler(async ({ context }) => {
+        await requirePersonalModels(deps, context.actor);
+        try {
+          await assertPersonalCliAvailable(ANTIGRAVITY_CLI_PROVIDER_ID, {
+            prisma: deps.prisma,
+            billingEnabled: deps.billing?.modelCreditsEnabled,
+            ...deps.personalCli,
+          });
+          const profiles = await listAntigravityProfiles();
+          return { profiles };
+        } catch (error) {
+          throw probeRefusal(error, {});
+        }
+      }),
+      createAntigravityProfile: authed.models.createAntigravityProfile.handler(
+        async ({ context, input }) => {
+          await requirePersonalModels(deps, context.actor);
+          try {
+            await assertPersonalCliAvailable(ANTIGRAVITY_CLI_PROVIDER_ID, {
+              prisma: deps.prisma,
+              billingEnabled: deps.billing?.modelCreditsEnabled,
+              ...deps.personalCli,
+            });
+            return await createAntigravityProfile(input.profileId);
+          } catch (error) {
+            throw probeRefusal(error, {});
+          }
+        },
+      ),
+      deleteAntigravityProfile: authed.models.deleteAntigravityProfile.handler(
+        async ({ context, input }) => {
+          await requirePersonalModels(deps, context.actor);
+          try {
+            await assertPersonalCliAvailable(ANTIGRAVITY_CLI_PROVIDER_ID, {
+              prisma: deps.prisma,
+              billingEnabled: deps.billing?.modelCreditsEnabled,
+              ...deps.personalCli,
+            });
+            await deleteAntigravityProfile(input.profileId);
+            return { ok: true as const };
+          } catch (error) {
+            throw probeRefusal(error, {});
+          }
+        },
+      ),
+      startAntigravityLogin: authed.models.startAntigravityLogin.handler(
+        async ({ context, input }) => {
+          await requirePersonalModels(deps, context.actor);
+          try {
+            await assertPersonalCliAvailable(ANTIGRAVITY_CLI_PROVIDER_ID, {
+              prisma: deps.prisma,
+              billingEnabled: deps.billing?.modelCreditsEnabled,
+              ...deps.personalCli,
+            });
+            return await antigravityLoginManager.startLogin({
+              profileId: input.profileId,
+              signal: context.signal,
+            });
+          } catch (error) {
+            throw probeRefusal(error, {});
+          }
+        },
+      ),
+      submitAntigravityLogin: authed.models.submitAntigravityLogin.handler(
+        async ({ context, input }) => {
+          await requirePersonalModels(deps, context.actor);
+          try {
+            await assertPersonalCliAvailable(ANTIGRAVITY_CLI_PROVIDER_ID, {
+              prisma: deps.prisma,
+              billingEnabled: deps.billing?.modelCreditsEnabled,
+              ...deps.personalCli,
+            });
+            return await antigravityLoginManager.submitCallback({
+              sessionId: input.sessionId,
+              callbackInput: input.callbackInput,
+              signal: context.signal,
+            });
+          } catch (error) {
+            throw probeRefusal(error, {});
+          }
+        },
+      ),
+      cancelAntigravityLogin: authed.models.cancelAntigravityLogin.handler(
+        async ({ context, input }) => {
+          await requirePersonalModels(deps, context.actor);
+          antigravityLoginManager.cancelLogin(input.sessionId);
+          return { ok: true as const };
+        },
+      ),
       beginOAuth: authed.models.beginOAuth.handler(async ({ context, input }) => {
         assertModelProviderAllowed(input.provider);
         // An older app's sign-in renews the provider's newest connection, bound now so a

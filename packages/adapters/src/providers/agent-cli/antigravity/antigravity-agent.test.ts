@@ -1,9 +1,26 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostCredentialSource, resolveDeploymentModel } from "../../../models/deployment-model.js";
-import { antigravityAgent } from "./antigravity-agent.js";
+import {
+  ANTIGRAVITY_APP_DATA_DIR,
+  ANTIGRAVITY_SSH_CONNECTION,
+  antigravityAgent,
+  createAntigravityProfile,
+  deleteAntigravityProfile,
+  isAntigravityProfileAuthenticated,
+  listAntigravityProfiles,
+  normalizeAntigravityProfileId,
+} from "./antigravity-agent.js";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
 
 let operatorHome: string | undefined;
@@ -48,7 +65,7 @@ describe("antigravityAgent", () => {
     expect(reported("run_command")).toBe("run_command");
   });
 
-  it("starts the CLI with a separate profile and HTTP MCP support", async () => {
+  it("starts the CLI with an isolated file-backed profile and HTTP MCP support", async () => {
     const operatorHome = useTestHome();
     const env = { PATH: "/usr/bin", HOME: operatorHome };
 
@@ -61,10 +78,65 @@ describe("antigravityAgent", () => {
     const profile = join(operatorHome, ".rakazo-antigravity");
     const cliBinDir = join(operatorHome, ".antigravity", "antigravity", "bin");
     expect(launch).toEqual({
-      args: ["acp", "--gemini-dir", profile, "--process-per-session"],
-      env: { PATH: `/usr/bin${delimiter}${cliBinDir}`, HOME: operatorHome },
+      args: [
+        "acp",
+        "--gemini-dir",
+        profile,
+        "--app-data-dir",
+        ANTIGRAVITY_APP_DATA_DIR,
+        "--process-per-session",
+      ],
+      env: {
+        PATH: `/usr/bin${delimiter}${cliBinDir}`,
+        HOME: operatorHome,
+        GEMINI_HOME: profile,
+        AGY_ACP_FORCE_FILE_STORAGE: "1",
+        AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+        AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+        SSH_CONNECTION: ANTIGRAVITY_SSH_CONNECTION,
+      },
     });
     expect(readdirSync(profile)).toEqual([]);
+  });
+
+  it("supports isolated named multi-account profiles", async () => {
+    const home = useTestHome();
+    const created = await createAntigravityProfile("Cuenta-2");
+    expect(created).toEqual({ id: "cuenta-2", isDefault: false, authenticated: false });
+
+    const launch = await antigravityAgent.launch({
+      files: home,
+      instructions: "You are Pip.",
+      toolServer: "rakazo",
+      env: { PATH: "/usr/bin", HOME: home },
+      profileId: "cuenta-2",
+    });
+    const expectedDir = join(home, ".rakazo-antigravity-profiles", "cuenta-2");
+    expect(launch.args).toContain(expectedDir);
+    expect(launch.env.GEMINI_HOME).toBe(expectedDir);
+
+    // Writing a token marks only that profile authenticated.
+    const appData = join(expectedDir, ANTIGRAVITY_APP_DATA_DIR);
+    mkdirSync(appData, { recursive: true });
+    writeFileSync(join(appData, "acp_token.json"), JSON.stringify({ access_token: "ok" }));
+    expect(await isAntigravityProfileAuthenticated(expectedDir)).toBe(true);
+
+    const listed = await listAntigravityProfiles();
+    expect(listed).toEqual([
+      { id: "default", isDefault: true, authenticated: false },
+      { id: "cuenta-2", isDefault: false, authenticated: true },
+    ]);
+
+    await deleteAntigravityProfile("cuenta-2");
+    expect(await listAntigravityProfiles()).toEqual([
+      { id: "default", isDefault: true, authenticated: false },
+    ]);
+  });
+
+  it("rejects invalid profile ids and deleting default", async () => {
+    useTestHome();
+    expect(() => normalizeAntigravityProfileId("../evil")).toThrow();
+    await expect(deleteAntigravityProfile("default")).rejects.toThrow("cannot be deleted");
   });
 
   it.skipIf(process.platform === "win32")(
